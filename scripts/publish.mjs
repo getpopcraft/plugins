@@ -42,6 +42,15 @@ function dataUrl(dir, ref) {
   return type === 'image/svg+xml' ? `data:${type};utf8,${encodeURIComponent(bytes.toString('utf8'))}` : `data:${type};base64,${bytes.toString('base64')}`
 }
 
+/** A plugin listing image (manifest `icon`, `screenshots`): a file in the folder → a base64 data: URL, the only kind the marketplace takes. */
+function listingImage(dir, ref) {
+  if (ref.startsWith('data:')) return ref
+  if (/^[a-z]+:/i.test(ref)) throw new Error(`${ref}: listing images are files in the plugin folder, not URLs (the marketplace hosts them)`)
+  const type = { ...MIME, '.gif': 'image/gif' }[extname(ref).toLowerCase()]
+  if (!type) throw new Error(`${ref}: images must be .svg, .png, .jpg, .webp or .gif`)
+  return `data:${type};base64,${readFileSync(join(dir, ref)).toString('base64')}`
+}
+
 /** Every item folder under `dir`, with its kind. */
 function findItems(dir) {
   const out = []
@@ -63,7 +72,9 @@ function buildPlugin(dir) {
   if (manifest.ui) bundle.ui = readFileSync(join(dir, manifest.ui), 'utf8')
   const themes = manifest.contributes?.themes ?? []
   if (themes.length) bundle.themes = Object.fromEntries(themes.map(t => [t.path, readJson(join(dir, t.path))]))
-  if (manifest.icon) manifest.icon = dataUrl(dir, manifest.icon)
+  // The listing's icon and screenshots are files in the plugin folder; the marketplace hosts them. Never a URL.
+  if (manifest.icon) manifest.icon = listingImage(dir, manifest.icon)
+  if (manifest.screenshots) manifest.screenshots = manifest.screenshots.map(s => listingImage(dir, s))
   // A .json bundle carries no files: a panel's icon goes inline, base64 (the editor takes no other data: icon).
   for (const panel of manifest.contributes?.panels ?? []) {
     if (!panel.icon || panel.icon.startsWith('data:')) continue
